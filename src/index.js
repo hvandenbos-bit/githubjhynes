@@ -2,20 +2,46 @@ const express = require('express');
 const app = express();
 app.use(express.json());
 
-const tasks = [];
-const projects = [];
+let tasks = [];
+let projects = [];
+
+// Fields callers are allowed to set/update directly.
+const ALLOWED_TASK_FIELDS = ['title', 'description', 'status', 'priority', 'assignee'];
+const ALLOWED_PROJECT_FIELDS = ['name', 'description'];
+
+function pick(obj, allowedFields) {
+  const result = {};
+  for (const key of allowedFields) {
+    if (obj[key] !== undefined) {
+      result[key] = obj[key];
+    }
+  }
+  return result;
+}
 
 app.get('/tasks', (req, res) => {
   const { status, priority, assignee } = req.query;
-  let result = tasks;
-  if (status) result = result.filter(t => t.status === status);
-  if (priority) result = result.filter(t => t.priority === priority);
-  if (assignee) result = result.filter(t => t.assignee === assignee);
-  res.json(result);
+  let filtered = tasks;
+  if (status) filtered = filtered.filter(t => t.status === status);
+  if (priority) filtered = filtered.filter(t => t.priority === priority);
+  if (assignee) filtered = filtered.filter(t => t.assignee === assignee);
+  res.json(filtered);
 });
 
 app.post('/tasks', (req, res) => {
-  const task = { id: Date.now(), createdAt: new Date(), status: 'open', ...req.body };
+  const body = req.body || {};
+  if (!body.title || typeof body.title !== 'string' || !body.title.trim()) {
+    return res.status(400).json({ error: 'title is required' });
+  }
+
+  const task = {
+    id: Date.now(),
+    createdAt: new Date(),
+    status: 'open',
+    ...pick(body, ALLOWED_TASK_FIELDS),
+  };
+  // Ignore any client-supplied status override at creation time.
+  task.status = 'open';
   tasks.push(task);
   res.status(201).json(task);
 });
@@ -27,25 +53,40 @@ app.get('/tasks/:id', (req, res) => {
 });
 
 app.put('/tasks/:id', (req, res) => {
-  const idx = tasks.findIndex(t => t.id === Number(req.params.id));
-  if (idx === -1) return res.status(404).json({ error: 'Task not found' });
-  tasks[idx] = { ...tasks[idx], ...req.body, updatedAt: new Date() };
-  res.json(tasks[idx]);
+  const task = tasks.find(t => t.id === Number(req.params.id));
+  if (!task) return res.status(404).json({ error: 'Task not found' });
+
+  const body = req.body || {};
+  Object.assign(task, pick(body, ALLOWED_TASK_FIELDS), { updatedAt: new Date() });
+  res.json(task);
 });
 
 app.delete('/tasks/:id', (req, res) => {
-  const idx = tasks.findIndex(t => t.id === Number(req.params.id));
-  if (idx === -1) return res.status(404).json({ error: 'Task not found' });
-  tasks.splice(idx, 1);
-  res.status(204).send();
+  const index = tasks.findIndex(t => t.id === Number(req.params.id));
+  if (index === -1) return res.status(404).json({ error: 'Task not found' });
+  tasks.splice(index, 1);
+  res.status(204).end();
 });
 
-app.get('/projects', (req, res) => res.json(projects));
+app.get('/projects', (req, res) => {
+  res.json(projects);
+});
 
 app.post('/projects', (req, res) => {
-  const project = { id: Date.now(), createdAt: new Date(), ...req.body };
+  const body = req.body || {};
+  if (!body.name || typeof body.name !== 'string' || !body.name.trim()) {
+    return res.status(400).json({ error: 'name is required' });
+  }
+
+  const project = {
+    id: Date.now(),
+    createdAt: new Date(),
+    ...pick(body, ALLOWED_PROJECT_FIELDS),
+  };
   projects.push(project);
   res.status(201).json(project);
 });
 
-app.listen(3000, () => console.log('TaskFlow API running on port 3000'));
+app.listen(3000, () => {
+  console.log('TaskFlow API running on port 3000');
+});
